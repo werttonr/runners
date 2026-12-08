@@ -66,6 +66,7 @@ body.clean #credit{bottom:calc(12px + env(safe-area-inset-bottom))}
 <div id="gifts" class="ui glass"><h3 class="disp">Gifts</h3>
   <div class="g"><span>🌹 Rose</span><span>Speed up</span></div>
   <div class="g"><span>🧴 Perfume</span><span>Swap character</span></div>
+  <div class="g"><span>🫶 Hand Heart</span><span>Kill Kenny</span></div>
   <div class="g"><span>🐋 Whale</span><span>NUKE</span></div></div>
 <div id="feedBox" class="ui glass"><h3 class="disp">👑 Top gifter</h3><div id="top"><span class="tn">No gifts yet</span><span class="tc">Send a Rose!</span></div><div id="last"></div></div>
 <div id="toast" class="ui"></div>
@@ -86,6 +87,7 @@ body.clean #unclean{display:block}
   <button id="setBtn">Settings</button>
   <button class="pink" data-test="rose">Test 🌹</button>
   <button class="pink" data-test="perfume">Test 🧴</button>
+  <button class="pink" data-test="heart">Test 🫶</button>
   <button class="pink" data-test="whale">Test 🐋</button>
   <button id="sndBtn">Sound: on</button>   <button id="musBtn">Music: on</button>
   <button id="cleanBtn">Stream view</button>
@@ -132,8 +134,8 @@ body.clean #unclean{display:block}
     <h4>Game</h4>
     <label for="tgt">Target score</label>
     <input id="tgt" type="number" min="1000" step="1000" value="150000">
-    <label for="kw">Gift names (TikTok names, comma separated: rose, perfume, whale)</label>
-    <input id="kw" type="text" value="rose, perfume, whale">
+    <label for="kw">Gift names (TikTok names, comma separated: rose, perfume, whale, hand heart)</label>
+    <input id="kw" type="text" value="rose, perfume, whale, hand heart">
     <div class="row"><button id="resetRec">Reset record & lose count</button></div>
     <div class="row"><button class="go" id="closeBtn">Done</button></div>
   </div>
@@ -163,6 +165,12 @@ const sfx={
   siren(){for(let i=0;i<4;i++){SND.tone(600,950,.16,"sawtooth",.12,i*.32);SND.tone(950,600,.16,"sawtooth",.12,i*.32+.16)}},
   whistle(){SND.tone(2400,260,1.1,"sine",.16);SND.tone(2300,250,1.1,"triangle",.06)},
   boom(){SND.noise(.3,.9,6000,800);SND.noise(3.2,1,900,35);SND.tone(85,22,2.4,"sine",.9);SND.tone(60,20,3,"triangle",.5,.1);SND.noise(2.8,.35,260,30,.4)},
+  thunder(){SND.noise(.12,1,9000,3000);SND.noise(.25,.8,5000,400,.05);SND.noise(2.4,.9,700,40,.12);SND.tone(70,25,2,"sine",.6,.1)},
+  crateFall(){SND.tone(1800,500,.55,"sine",.1)},
+  thud(){SND.noise(.5,.9,900,60);SND.tone(110,35,.45,"sine",.8);SND.noise(.35,.4,3000,800,.05)},
+  freeze(){SND.tone(2600,900,.5,"sine",.08);SND.noise(.9,.35,9000,2500);SND.tone(1200,1900,.25,"triangle",.05,.25)},
+  shatter(){SND.noise(.35,.8,9000,2000);for(let i=0;i<6;i++)SND.tone(2000+i*350,2600+i*300,.08,"sine",.07,i*.04)},
+  revive(){[392,523,659].forEach((f,i)=>SND.tone(f,f*1.01,.16,"triangle",.12,i*.09))},
   target(){[523,659,784,1047].forEach((f,i)=>SND.tone(f,f,.18,"square",.08,i*.1))}};
 
 // ---------- renderer / scene ----------
@@ -303,10 +311,10 @@ function setChar(i,poof){const R=roster();if(!R.length)return;player.idx=((i%R.l
   if(poof)burst(new THREE.Vector3(player.x,1,0),26,[0xffffff,0xffc8e0,0xd8e4ff],5,.7,1.1)}
 
 // ---------- game state ----------
-const S={planned:false,crashIn:rnd(180,240),slowT:0,speed:14,boost:0,score:0,record:+store.get("record","0")||0,loses:+store.get("loses","0")||0,target:+store.get("target","150000")||150000,hitTarget:false,dist:0,nextRow:30,inv:0,shake:0,nukes:0,nuke:null,pause:0,time:0};
+const S={planned:false,crashIn:rnd(180,240),slowT:0,speed:14,boost:0,score:0,record:+store.get("record","0")||0,loses:+store.get("loses","0")||0,target:+store.get("target","150000")||150000,hitTarget:false,dist:0,nextRow:30,inv:0,shake:0,nukes:0,nuke:null,pause:0,time:0,dead:null};
 function hud(){$("score").textContent=fmt(S.score);$("record").textContent=fmt(S.record);$("target").textContent=fmt(S.target);$("loses").textContent=S.loses;$("prog").style.width=Math.min(100,S.score/S.target*100)+"%"}
 let toastT=null;function toast(big,small){const t=$("toast");t.innerHTML="";t.append(big);if(small){const s=document.createElement("small");s.textContent=small;t.append(s)}t.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("on"),1400)}
-const COINS={rose:1,perfume:20,whale:2150};const givers=new Map();let topKey=null;
+const COINS={rose:1,perfume:20,whale:2150,heart:100};const givers=new Map();let topKey=null;
 function feedAdd(who,what,coins){
   $("last").textContent=(who?"@"+who+" · ":"")+what;
   if(!who||!(coins>0))return;const key=who.toLowerCase(),g=givers.get(key)||{name:who,c:0};g.c+=coins;givers.set(key,g);
@@ -323,10 +331,84 @@ function crash(){
 }
 
 // ---------- gifts ----------
+// ---------- Hand Heart: Kenny dies ----------
+function kennyIdx(){const R=roster();return R.findIndex(c=>/kenny/i.test(c.name))}
+function killKenny(who){
+  if(S.dead)return false;
+  const ki=kennyIdx();if(ki>=0&&ki!==player.idx){setChar(ki,true);sfx.swap()}
+  const type=["lightning","crate","ice"][Math.floor(Math.random()*3)];S.dead={t:0,type,who,hit:false,idx:player.idx};S.inv=99;
+  if(type==="lightning")strikeLightning();else if(type==="crate")dropCrate();else freezeIce();return true}
+function afterDeath(){const D=S.dead;if(!D)return;S.dead=null;setChar(D.idx,true);S.inv=1.2;sfx.revive();toast("HE'S BACK!",$("charName").textContent)}
+function dieFx(pos,cols){burst(pos,30,cols,7,1.1,1.1);burst(pos.clone().setY(.4),14,[0x2b2b2b,0x555555],3,1.8,1.6);
+  toast(/kenny/i.test($("charName").textContent)?"KENNY DIED! 💀":"DEAD! 💀",S.dead&&S.dead.who?`@${S.dead.who}`:"");S.dead.hit=true}
+function strikeLightning(){
+  const sky=$("vig");sky.style.background="#000";sky.style.opacity=".55";
+  let t=0,fired=false;const bolts=[];
+  addFx(dt=>{t+=dt;
+    if(!fired&&t>.45){fired=true;sky.style.opacity="0";setTimeout(()=>sky.style.background="",400);
+      const f=$("flash");f.classList.add("on");setTimeout(()=>f.classList.remove("on"),80);
+      sfx.thunder();MUSIC.duck(2);S.shake=1;
+      const mat=new THREE.MeshBasicMaterial({color:0xeef6ff,transparent:true,blending:THREE.AdditiveBlending});
+      const glow=new THREE.MeshBasicMaterial({color:0x7fb2ff,transparent:true,opacity:.5,blending:THREE.AdditiveBlending});
+      for(let k=0;k<2;k++){const g=new THREE.Group();let a=new THREE.Vector3(player.x+rnd(-2,2),24,-3),end=new THREE.Vector3(player.x,1,0);
+        const n=9;for(let i=1;i<=n;i++){const b=a.clone().lerp(end,1/(n-i+1));if(i<n){b.x+=rnd(-1,1)*(k?1.6:1);b.z+=rnd(-.6,.6)}
+          const len=a.distanceTo(b),mid=a.clone().add(b).multiplyScalar(.5);
+          for(const [m,w] of [[mat,k?.07:.13],[glow,k?.25:.45]]){const seg=new THREE.Mesh(new THREE.BoxGeometry(w,len,w),m);seg.position.copy(mid);seg.lookAt(b);seg.rotateX(Math.PI/2);g.add(seg)}
+          if(k===0&&i===4){let c=b.clone();for(let j=0;j<3;j++){const d=c.clone().add(new THREE.Vector3(rnd(-1.5,1.5),-rnd(1.5,2.5),rnd(-.5,.5)));const l=c.distanceTo(d),md=c.clone().add(d).multiplyScalar(.5);const sg=new THREE.Mesh(new THREE.BoxGeometry(.06,l,.06),mat);sg.position.copy(md);sg.lookAt(d);sg.rotateX(Math.PI/2);g.add(sg);c=d}}
+          a=b}
+        scene.add(g);bolts.push(g)}
+      const L=new THREE.PointLight(0xbfd8ff,6,30);L.position.set(player.x,3,0);scene.add(L);bolts.push(L);
+      dieFx(new THREE.Vector3(player.x,1,0),[0xffffff,0xbfe0ff,0xffe066,0x222222]);
+      // little smoking scorch mark
+      const scorch=new THREE.Mesh(new THREE.CircleGeometry(.9,18),new THREE.MeshBasicMaterial({color:0x111111,transparent:true,opacity:.7}));scorch.rotation.x=-Math.PI/2;scorch.position.set(player.x,.03,0);scene.add(scorch);bolts.push(scorch)}
+    if(fired){const k=t-.45;for(const b of bolts)if(b.isGroup)b.visible=k<.5&&Math.floor(k*30)%3!==1;
+      if(Math.random()<.35)burst(new THREE.Vector3(player.x+rnd(-.3,.3),.6,0),1,[0x444444,0x777777],1.2,1.2,.9);
+      if(S.dead)S.dead.t+=dt}
+    if(t>2.6){for(const b of bolts)scene.remove(b);afterDeath();return false}return true})}
+function freezeIce(){
+  const g=new THREE.Group(),s=2.1;
+  const ice=new THREE.Mesh(new THREE.BoxGeometry(s,s*1.15,s),new THREE.MeshPhongMaterial({color:0x9fdcff,emissive:0x1f5f8f,specular:0xffffff,shininess:120,transparent:true,opacity:.55,depthWrite:false}));
+  const edges=new THREE.LineSegments(new THREE.EdgesGeometry(ice.geometry),new THREE.LineBasicMaterial({color:0xe8f8ff,transparent:true,opacity:.9}));
+  g.add(ice);g.add(edges);
+  for(let i=0;i<6;i++){const sp=new THREE.Mesh(new THREE.ConeGeometry(.12,rnd(.4,.8),5),new THREE.MeshBasicMaterial({color:0xdff4ff,transparent:true,opacity:.85}));sp.position.set(rnd(-s/2,s/2),s*1.15/2+.15,rnd(-s/2,s/2));g.add(sp)}
+  g.position.set(player.x,s*1.15/2,0);g.scale.setScalar(.01);scene.add(g);
+  const fl=$("flash"),old=fl.style.background;fl.style.background="radial-gradient(circle,#ffffff 0,#bfe8ff 45%,#3a8fd6 100%)";fl.classList.add("on");setTimeout(()=>{fl.classList.remove("on");setTimeout(()=>fl.style.background=old,1500)},70);
+  sfx.freeze();MUSIC.duck(2);S.shake=.5;burst(new THREE.Vector3(player.x,1,0),30,[0xffffff,0xbfe8ff,0x7cc8ff],6,1,1);
+  toast(/kenny/i.test($("charName").textContent)?"KENNY FROZE! 🧊":"FROZEN! 🧊",S.dead&&S.dead.who?`@${S.dead.who}`:"");
+  let t=0,broke=false;
+  addFx(dt=>{t+=dt;if(S.dead)S.dead.t+=dt;
+    if(!broke){g.scale.setScalar(Math.min(1,t/.25)*(1+Math.sin(t*40)*.01*(t>1.5?1:0)));g.position.x=player.x;
+      if(Math.random()<.3)burst(new THREE.Vector3(player.x+rnd(-1,1),rnd(.3,2.2),rnd(-1,1)),1,[0xffffff,0xd8f2ff],.6,.8,.6);
+      if(t>2){broke=true;scene.remove(g);sfx.shatter();S.shake=.8;
+        const shardM=new THREE.MeshPhongMaterial({color:0xbfe8ff,emissive:0x1f5f8f,transparent:true,opacity:.8});
+        for(let i=0;i<22;i++){const m=new THREE.Mesh(new THREE.TetrahedronGeometry(rnd(.15,.35)),shardM);m.position.set(player.x+rnd(-1,1),rnd(.3,2.2),rnd(-1,1));scene.add(m);
+          const v=new THREE.Vector3(rnd(-1,1),rnd(.3,1.4),rnd(-1,1)).multiplyScalar(rnd(4,9)),rv=new THREE.Vector3(rnd(-9,9),rnd(-9,9),rnd(-9,9));let life=1.3;
+          addFx(d=>{life-=d;v.y-=14*d;m.position.addScaledVector(v,d);if(m.position.y<.1){m.position.y=.1;v.y*=-.3;v.x*=.7;v.z*=.7}m.rotation.x+=rv.x*d;m.rotation.y+=rv.y*d;if(life<=0){scene.remove(m);return false}return true})}
+        burst(new THREE.Vector3(player.x,1,0),30,[0xffffff,0xbfe8ff],8,.8,.8);if(S.dead)S.dead.hit=true}}
+    else if(t>3){afterDeath();return false}
+    return true})}
+function dropCrate(){
+  const c=new THREE.Group(),wood=lam(0xa8743c),dark=lam(0x6b4422),s=1.7;
+  part(new THREE.BoxGeometry(s,s,s),wood,0,0,0,c);
+  for(const y of[-1,1])for(const z of[-1,1]){part(new THREE.BoxGeometry(s+.04,.16,.16),dark,0,y*(s/2-.06),z*(s/2-.06),c);part(new THREE.BoxGeometry(.16,.16,s+.04),dark,y*(s/2-.06),z*(s/2-.06),0,c);part(new THREE.BoxGeometry(.16,s+.04,.16),dark,y*(s/2-.06),0,z*(s/2-.06),c)}
+  for(const f of[-1,1]){const d=part(new THREE.BoxGeometry(.14,s*1.25,.14),dark,0,0,f*(s/2+.01),c);d.rotation.z=Math.PI/4}
+  const sh=new THREE.Mesh(new THREE.CircleGeometry(.95,20),new THREE.MeshBasicMaterial({color:0,transparent:true,opacity:0}));sh.rotation.x=-Math.PI/2;sh.position.set(player.x,.04,0);scene.add(sh);
+  c.position.set(player.x,22,0);c.rotation.set(rnd(-.3,.3),rnd(0,3),rnd(-.3,.3));scene.add(c);sfx.crateFall();
+  let t=0,vy=-6,landed=false;
+  addFx(dt=>{t+=dt;
+    if(!landed){vy-=40*dt;c.position.y+=vy*dt;c.position.x=player.x;sh.position.x=player.x;c.rotation.x*=.97;c.rotation.z*=.97;sh.material.opacity=Math.min(.55,(22-c.position.y)/20*.55);sh.scale.setScalar(.5+(22-c.position.y)/44);
+      if(c.position.y<=s/2){c.position.y=s/2;c.rotation.x=c.rotation.z=0;landed=true;t=0;sfx.thud();MUSIC.duck(1.5);S.shake=1.2;
+        dieFx(new THREE.Vector3(player.x,.6,0),[0xa8743c,0x6b4422,0xd9a066,0xff3b3b]);burst(new THREE.Vector3(player.x,.2,0),24,[0xe0e6f0,0xffffff],6,.7,.9)}}
+    else{if(S.dead)S.dead.t+=dt;c.position.z+=S.speed*dt*.8;sh.position.z=c.position.z;
+      if(t>1.6){c.scale.multiplyScalar(1-dt*4);sh.material.opacity*=.9}
+      if(t>2.1){scene.remove(c);scene.remove(sh);afterDeath();return false}}
+    return true})}
+
 function doGift(kind,who,times=1,coinsEach){
   times=Math.max(1,Math.min(20,times|0));const coins=coinsEach<0?0:(coinsEach>0?coinsEach:COINS[kind])*times;
   if(kind==="rose"){S.boost=Math.min(20,S.boost+2*times);sfx.speed();toast("SPEED UP!",who?`@${who}`+(times>1?` ×${times}`:""):"");feedAdd(who,"🌹 Speed up"+(times>1?` ×${times}`:""),coins)}
   else if(kind==="perfume"){setChar(player.idx+times,true);sfx.swap();toast("SWAP!",$("charName").textContent);feedAdd(who,"🧴 Swap character",coins)}
+  else if(kind==="heart"){killKenny(who);feedAdd(who,"🫶 Killed Kenny",coins)}
   else if(kind==="whale"){S.nukes=Math.min(5,S.nukes+times);feedAdd(who,"🐋 NUKE!",coins);toast("NUKE!!",who?`from @${who}`:"")}
 }
 let fx=[];
@@ -411,9 +493,9 @@ function frame(){
   shadow.position.x=player.x;shadow.scale.setScalar(1-Math.min(.5,player.y*.25));
   player.t+=dt;const k=8+spd*.35;
   if(player.cur){if(player.cur.mixer)player.cur.mixer.update(dt*(.6+spd/30));else if(player.cur.anim)player.cur.anim(player.t,k)}
-  if(S.inv>0){S.inv-=dt;player.g.visible=Math.floor(S.inv*10)%2===0}else player.g.visible=true;
+  if(S.dead&&S.dead.hit)player.g.visible=false;else if(S.dead)player.g.visible=true;else if(S.inv>0){S.inv-=dt;player.g.visible=Math.floor(S.inv*10)%2===0}else player.g.visible=true;
   // collisions
-  if(S.inv<=0)for(const o of obs){const z=o.m.position.z;if(Math.abs(z)<o.len/2+.35&&Math.abs(o.m.position.x-player.x)<1.25){if(o.type==="barrier"&&player.y>o.h-.12)continue;crash();break}}
+  if(S.inv<=0&&!S.dead)for(const o of obs){const z=o.m.position.z;if(Math.abs(z)<o.len/2+.35&&Math.abs(o.m.position.x-player.x)<1.25){if(o.type==="barrier"&&player.y>o.h-.12)continue;crash();break}}
   coins=coins.filter(c=>{const z=c.m.position.z;if(Math.abs(z)<.6&&Math.abs(c.m.position.x-player.x)<1&&player.y<1.6){scene.remove(c.m);S.score+=50;sfx.coin();return false}if(z>12){scene.remove(c.m);return false}return true});
   // score & target
   S.score+=move*10;if(!S.hitTarget&&S.score>=S.target){S.hitTarget=true;sfx.target();toast("TARGET!",`${fmt(S.target)} reached`);burst(new THREE.Vector3(player.x,2,-2),40,[0xffd23f,0xff3b7f,0x5ee7ff],10,1.2,1.2)}
@@ -440,8 +522,8 @@ function frame(){
 
 // ---------- TikTok LIVE (Euler Stream) ----------
 let ws=null;const streaks=new Map();
-function kinds(){const k=$("kw").value.split(",").map(s=>s.trim().toLowerCase()).filter(Boolean);return{rose:k[0]||"rose",perfume:k[1]||"perfume",whale:k[2]||"whale"}}
-function giftKind(name){const n=String(name||"").toLowerCase(),K=kinds();for(const key of["rose","perfume","whale"])if(K[key]&&n.includes(K[key]))return key;return null}
+function kinds(){const k=$("kw").value.split(",").map(s=>s.trim().toLowerCase()).filter(Boolean);return{rose:k[0]||"rose",perfume:k[1]||"perfume",whale:k[2]||"whale",heart:k[3]||"hand heart"}}
+function giftKind(name){const n=String(name||"").toLowerCase(),K=kinds();for(const key of["heart","rose","perfume","whale"])if(K[key]&&n.includes(K[key]))return key;return null}
 function setConn(txt,live){$("connTag").textContent=txt;$("connTag").style.borderColor=live?"#2fbf71":""}
 function handle(d){
   const list=Array.isArray(d)?d:Array.isArray(d.messages)?d.messages:[d];
@@ -487,7 +569,7 @@ $("upl").addEventListener("change",async e=>{const files=[...e.target.files];e.t
   renderList();if(ok)setChar(uploaded.length-1,true)});
 $("onlyMine").checked=store.get("only","1")==="1";$("onlyMine").onchange=()=>{store.set("only",$("onlyMine").checked?"1":"0");setChar(0,true)};
 $("flip").checked=store.get("flip","1")==="1";$("flip").onchange=()=>{store.set("flip",$("flip").checked?"1":"0");setChar(player.idx)};
-$("uName").value=store.get("user","");$("apiKey").value=store.get("key","");$("kw").value=store.get("kw","rose, perfume, whale");$("tgt").value=S.target;
+$("uName").value=store.get("user","");$("apiKey").value=store.get("key","");$("kw").value=store.get("kw","rose, perfume, whale, hand heart");$("tgt").value=S.target;
 $("kw").onchange=()=>store.set("kw",$("kw").value);
 $("tgt").onchange=()=>{S.target=Math.max(1000,+$("tgt").value||150000);store.set("target",String(S.target));hud()};
 $("resetRec").onclick=()=>{S.record=0;S.loses=0;store.set("record","0");store.set("loses","0");hud()};
@@ -500,12 +582,11 @@ $("cleanBtn").onclick=()=>document.body.classList.add("clean");
 const sndLbl=()=>{$("sndBtn").textContent="Sound: "+(SND.on?"on":"off")};sndLbl();
 $("sndBtn").onclick=()=>{SND.on=!SND.on;if(!SND.on)MUSIC.stop();store.set("snd",SND.on?"1":"0");sndLbl();if(SND.on)sfx.coin()};
 addEventListener("pointerdown",()=>{SND.ok()},{passive:true});$("unclean").onclick=()=>document.body.classList.remove("clean");
-addEventListener("keydown",e=>{if(e.target.matches("input"))return;const k=e.key.toLowerCase();if(k==="1")doGift("rose","host");else if(k==="2")doGift("perfume","host");else if(k==="3")doGift("whale","host");else if(k==="h")document.body.classList.toggle("clean");else if(k==="escape")dlg.classList.remove("open")});
+addEventListener("keydown",e=>{if(e.target.matches("input"))return;const k=e.key.toLowerCase();if(k==="1")doGift("rose","host");else if(k==="2")doGift("perfume","host");else if(k==="3")doGift("whale","host");else if(k==="4")doGift("heart","host");else if(k==="h")document.body.classList.toggle("clean");else if(k==="escape")dlg.classList.remove("open")});
 
 // ---------- start ----------
 (async()=>{await loadFixed();await IDB.open();for(const rec of await IDB.all()){try{rec.name=cleanName(rec.name);uploaded.push(await parseGLB(rec))}catch(e){}}
   setChar(0);hud();if(store.get("demo","0")==="1")demoOn(true);requestAnimationFrame(frame)})();
-}
 try{if(navigator.audioSession)navigator.audioSession.type="playback"}catch(e){}
 function audioUnlock(){try{SND.ok();if(SND.ctx){SND.ctx.resume();const b=SND.ctx.createBuffer(1,1,22050),src=SND.ctx.createBufferSource();src.buffer=b;src.connect(SND.ctx.destination);src.start(0)}}catch(e){}
  if(SND.ctx&&SND.ctx.state==="running"){["pointerdown","touchend","click","keydown"].forEach(ev=>document.removeEventListener(ev,audioUnlock,true));const h=document.getElementById("sndHint");if(h)h.remove()}}
@@ -544,6 +625,8 @@ const MUSIC={on:store.get("mus","1")==="1",g:null,timer:null,step:0,next:0,bpm:1
 const musLbl=()=>{const b=$("musBtn");if(b)b.textContent="Music: "+(MUSIC.on?"on":"off")};musLbl();
 $("musBtn").onclick=()=>{MUSIC.on=!MUSIC.on;store.set("mus",MUSIC.on?"1":"0");musLbl();MUSIC.on?MUSIC.start():MUSIC.stop()};
 ["pointerdown","touchend","click","keydown"].forEach(ev=>document.addEventListener(ev,()=>{if(MUSIC.on&&!MUSIC.timer)MUSIC.start()},true));
+window.GR={SND,MUSIC,S};
+}
 </script>
 <div id="sndHint" style="position:fixed;left:50%;bottom:calc(200px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:50;white-space:nowrap;background:#000a;color:#fff;font:700 14px system-ui;padding:8px 14px;border-radius:20px;pointer-events:none">🔊 Tap for sound</div></body>
 </html>
