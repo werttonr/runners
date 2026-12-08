@@ -507,7 +507,7 @@ function frame(){
     else if(N.phase==="drop"){const p=N.b.position;p.y=Math.max(0,28-N.t*N.t*24);N.b.rotation.y+=rdt*5;if(Math.random()<.7)burst(p.clone().setY(p.y+1.6),1,[0xc8d0e0,0x9aa3b5],1,.9,.9);
       if(p.y<=0){scene.remove(N.b);detonate(new THREE.Vector3(p.x,0,p.z));N.phase="after";N.t=0}}
     else if(N.phase==="after"&&N.t>3){S.nuke=null;store.set("record",String(Math.floor(S.record)))}}
-  fx=fx.filter(f=>f(dt));
+  {const cur=fx;fx=[];const keep=cur.filter(f=>f(dt));fx=keep.concat(fx)}
   // particles
   parts=parts.filter(q=>{q.life-=dt;if(q.life<=0){scene.remove(q.m);q.m.material.dispose();return false}q.v.y-=9*dt;q.m.position.addScaledVector(q.v,dt);q.m.material.opacity=q.life/q.max;return true});
   // camera
